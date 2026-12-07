@@ -29,6 +29,7 @@ This project keeps Google Calendar as the source of truth, but replaces the stoc
 - Normalizes live Google events into store categories like Magic, Pokemon, Lorcana, Cyberpunk, UniVersus, Palworld, My Little Pony, Marvel, Riftbound, and more.
 - Renders a compact month grid showing event categories and start times, with a detailed daily schedule organized by play space.
 - Renders a dedicated one-row weekly view for the upcoming Thursday through Sunday store window, including cross-month weeks.
+- Supports previous/next-day navigation in the day schedule with on-screen arrows or the keyboard left/right arrow keys.
 - Supports month navigation with `?month=YYYY-MM` on both `/` and `/embed`.
 - Supports week navigation with `?week=YYYY-MM-DD` on `/week` and `/week/image`.
 - Exposes a JSON feed at `/api/events` for debugging or future integrations.

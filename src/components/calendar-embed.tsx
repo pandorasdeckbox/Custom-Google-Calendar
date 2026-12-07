@@ -224,11 +224,20 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
   const categories = Array.from(new Set(feed.events.map((event) => event.category)));
   const columnCount = String(feed.month.columns.length);
   const cells = feed.month.weeks.flatMap((week) => week.cells);
-  const selectedCell =
-    selectedDayId?.startsWith(`${feed.month.key}:`)
-      ? cells.find((cell) => `${feed.month.key}:${cell.dateKey}` === selectedDayId) || null
-      : null;
-  const selectedDayEvents = selectedCell?.events ?? [];
+  const calendarDateKeys = cells.map((cell) => cell.dateKey).sort();
+  const firstCalendarDateKey = calendarDateKeys[0] ?? null;
+  const lastCalendarDateKey = calendarDateKeys.at(-1) ?? null;
+  const selectedDateKey = selectedDayId?.startsWith(`${feed.month.key}:`)
+    ? selectedDayId.slice(feed.month.key.length + 1)
+    : null;
+  const selectedDayEvents = selectedDateKey
+    ? feed.events
+        .filter(
+          (event) =>
+            event.startDayKey <= selectedDateKey && selectedDateKey <= event.endDayKey,
+        )
+        .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))
+    : [];
   const previousLabel = feed.viewMode === "week" ? "Previous week" : "Previous month";
   const nextLabel = feed.viewMode === "week" ? "Next week" : "Next month";
   const todayDateKey = new Intl.DateTimeFormat("en-CA", {
@@ -251,6 +260,28 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
       .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
   }
 
+  function getAdjacentDateKey(offset: number) {
+    if (!selectedDateKey || !firstCalendarDateKey || !lastCalendarDateKey) {
+      return null;
+    }
+
+    const adjacentDateKey = addDaysToDateKey(selectedDateKey, offset);
+
+    return adjacentDateKey >= firstCalendarDateKey && adjacentDateKey <= lastCalendarDateKey
+      ? adjacentDateKey
+      : null;
+  }
+
+  function navigateSelectedDay(offset: number) {
+    const adjacentDateKey = getAdjacentDateKey(offset);
+
+    if (adjacentDateKey) {
+      setSelectedDayId(`${feed.month.key}:${adjacentDateKey}`);
+    }
+  }
+
+  const previousDateKey = getAdjacentDateKey(-1);
+  const nextDateKey = getAdjacentDateKey(1);
   const bothSpaceEvents = getEventsInPlaySpace("both");
   const spaceAEvents = getEventsInPlaySpace("space_a");
   const spaceBEvents = getEventsInPlaySpace("space_b");
@@ -259,11 +290,38 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
   const showSpaceB = bothSpaceEvents.length === 0 || spaceBEvents.length > 0;
 
   useEffect(() => {
-    if (!selectedCell) return;
+    if (!selectedDateKey) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setSelectedDayId(null);
+        return;
+      }
+
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest("input, textarea, select, [contenteditable='true']"))
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      const offset = event.key === "ArrowLeft" ? -1 : 1;
+      const adjacentDateKey = addDaysToDateKey(selectedDateKey, offset);
+
+      if (
+        firstCalendarDateKey &&
+        lastCalendarDateKey &&
+        adjacentDateKey >= firstCalendarDateKey &&
+        adjacentDateKey <= lastCalendarDateKey
+      ) {
+        setSelectedDayId(`${feed.month.key}:${adjacentDateKey}`);
       }
     };
 
@@ -275,10 +333,10 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [selectedCell]);
+  }, [feed.month.key, firstCalendarDateKey, lastCalendarDateKey, selectedDateKey]);
 
   useEffect(() => {
-    if (!embedded || !selectedCell || window.parent === window) {
+    if (!embedded || !selectedDateKey || window.parent === window) {
       return;
     }
 
@@ -288,7 +346,7 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
       },
       "*",
     );
-  }, [embedded, selectedCell]);
+  }, [embedded, selectedDateKey]);
 
   useEffect(() => {
     const cookieName = "calendar_show_past_days";
@@ -607,7 +665,7 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
                 }
 
                 const matchesSelectedCategory = cellMatchesCategory(cell, selectedCategory);
-                const isSelected = selectedCell?.dateKey === cell.dateKey;
+                const isSelected = selectedDateKey === cell.dateKey;
                 const hasEvents = cell.events.length > 0;
 
                 return (
@@ -667,105 +725,128 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
         </div>
       </section>
 
-      {selectedCell ? (
+      {selectedDateKey ? (
         <div
-          aria-hidden="true"
           className="day-modal-backdrop"
           data-embedded-modal={embedded ? "true" : undefined}
           onClick={() => setSelectedDayId(null)}
         >
-          <section
-            aria-label={formatDayHeading(selectedCell.dateKey)}
+          <div
+            aria-label={formatDayHeading(selectedDateKey)}
             aria-modal="true"
-            className="day-modal"
+            className="day-modal-shell"
             onClick={(event) => event.stopPropagation()}
             role="dialog"
           >
-            <div className="day-modal-header">
-              <div>
-                <p className="day-modal-kicker">{formatDayHeading(selectedCell.dateKey)}</p>
-                <h2>{selectedCell.events.length === 0 ? "No Scheduled Events" : "Day Schedule"}</h2>
-              </div>
-              <button
-                aria-label="Close day details"
-                className="day-modal-close"
-                onClick={() => setSelectedDayId(null)}
-                type="button"
-              >
-                ×
-              </button>
-            </div>
+            <button
+              aria-label="Previous day (Left Arrow)"
+              className="day-modal-nav day-modal-nav-previous"
+              disabled={!previousDateKey}
+              onClick={() => navigateSelectedDay(-1)}
+              type="button"
+            >
+              <span aria-hidden="true">&larr;</span>
+            </button>
 
-            {selectedDayEvents.length === 0 ? (
-              <div className="day-modal-empty">
-                <p>This date does not currently have events scheduled in Google Calendar.</p>
+            <section
+              className="day-modal"
+            >
+              <div className="day-modal-header">
+                <div>
+                  <p className="day-modal-kicker">{formatDayHeading(selectedDateKey)}</p>
+                  <h2>{selectedDayEvents.length === 0 ? "No Scheduled Events" : "Day Schedule"}</h2>
+                </div>
+                <button
+                  aria-label="Close day details"
+                  className="day-modal-close"
+                  onClick={() => setSelectedDayId(null)}
+                  type="button"
+                >
+                  ×
+                </button>
               </div>
-            ) : (
-              <div className="day-modal-schedule">
-                {bothSpaceEvents.length > 0 ? (
-                  <section
-                    aria-label="Events using both play spaces"
-                    className="day-modal-space day-modal-space-wide"
-                  >
-                    <header className="day-modal-space-header">
-                      <div>
-                        <h3>BOTH PLAY SPACES</h3>
-                        <p>Shared capacity · 24 players</p>
+
+              {selectedDayEvents.length === 0 ? (
+                <div className="day-modal-empty">
+                  <p>This date does not currently have events scheduled in Google Calendar.</p>
+                </div>
+              ) : (
+                <div className="day-modal-schedule">
+                  {bothSpaceEvents.length > 0 ? (
+                    <section
+                      aria-label="Events using both play spaces"
+                      className="day-modal-space day-modal-space-wide"
+                    >
+                      <header className="day-modal-space-header">
+                        <div>
+                          <h3>BOTH PLAY SPACES</h3>
+                          <p>Shared capacity · 24 players</p>
+                        </div>
+                      </header>
+                      <div className="day-modal-space-events">
+                        {renderDayEvents(bothSpaceEvents, "No events scheduled in both spaces.")}
                       </div>
-                    </header>
-                    <div className="day-modal-space-events">
-                      {renderDayEvents(bothSpaceEvents, "No events scheduled in both spaces.")}
-                    </div>
-                  </section>
-                ) : null}
+                    </section>
+                  ) : null}
 
-                {showSpaceA ? (
-                  <section aria-label="Play Space A events" className="day-modal-space">
-                    <header className="day-modal-space-header">
-                      <div>
+                  {showSpaceA ? (
+                    <section aria-label="Play Space A events" className="day-modal-space">
+                      <header className="day-modal-space-header">
+                        <div>
                           <h3>PLAY SPACE A</h3>
                           <p>Main Play Space · 16 Players</p>
+                        </div>
+                      </header>
+                      <div className="day-modal-space-events">
+                        {renderDayEvents(spaceAEvents, "No events scheduled in Space A.")}
                       </div>
-                    </header>
-                    <div className="day-modal-space-events">
-                      {renderDayEvents(spaceAEvents, "No events scheduled in Space A.")}
-                    </div>
-                  </section>
-                ) : null}
+                    </section>
+                  ) : null}
 
-                {showSpaceB ? (
-                  <section aria-label="Play Space B events" className="day-modal-space">
-                    <header className="day-modal-space-header">
-                      <div>
+                  {showSpaceB ? (
+                    <section aria-label="Play Space B events" className="day-modal-space">
+                      <header className="day-modal-space-header">
+                        <div>
                           <h3>PLAY SPACE B</h3>
                           <p>Secondary Play Space · 8 Players</p>
+                        </div>
+                      </header>
+                      <div className="day-modal-space-events">
+                        {renderDayEvents(spaceBEvents, "No events scheduled in Space B.")}
                       </div>
-                    </header>
-                    <div className="day-modal-space-events">
-                      {renderDayEvents(spaceBEvents, "No events scheduled in Space B.")}
-                    </div>
-                  </section>
-                ) : null}
+                    </section>
+                  ) : null}
 
-                {unassignedEvents.length > 0 ? (
-                  <section
-                    aria-label="Events without a play space assignment"
-                    className="day-modal-space day-modal-space-wide"
-                  >
-                    <header className="day-modal-space-header">
-                      <div>
-                        <h3>UNASSIGNED</h3>
-                        <p>Room not specified in Google Calendar</p>
+                  {unassignedEvents.length > 0 ? (
+                    <section
+                      aria-label="Events without a play space assignment"
+                      className="day-modal-space day-modal-space-wide"
+                    >
+                      <header className="day-modal-space-header">
+                        <div>
+                          <h3>UNASSIGNED</h3>
+                          <p>Room not specified in Google Calendar</p>
+                        </div>
+                      </header>
+                      <div className="day-modal-space-events">
+                        {renderDayEvents(unassignedEvents, "No unassigned events.")}
                       </div>
-                    </header>
-                    <div className="day-modal-space-events">
-                      {renderDayEvents(unassignedEvents, "No unassigned events.")}
-                    </div>
-                  </section>
-                ) : null}
-              </div>
-            )}
-          </section>
+                    </section>
+                  ) : null}
+                </div>
+              )}
+            </section>
+
+            <button
+              aria-label="Next day (Right Arrow)"
+              className="day-modal-nav day-modal-nav-next"
+              disabled={!nextDateKey}
+              onClick={() => navigateSelectedDay(1)}
+              type="button"
+            >
+              <span aria-hidden="true">&rarr;</span>
+            </button>
+          </div>
         </div>
       ) : null}
     </>
