@@ -224,9 +224,7 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
   const categories = Array.from(new Set(feed.events.map((event) => event.category)));
   const columnCount = String(feed.month.columns.length);
   const cells = feed.month.weeks.flatMap((week) => week.cells);
-  const calendarDateKeys = cells.map((cell) => cell.dateKey).sort();
-  const firstCalendarDateKey = calendarDateKeys[0] ?? null;
-  const lastCalendarDateKey = calendarDateKeys.at(-1) ?? null;
+  const calendarDateKeys = Array.from(new Set(cells.map((cell) => cell.dateKey))).sort();
   const selectedDateKey = selectedDayId?.startsWith(`${feed.month.key}:`)
     ? selectedDayId.slice(feed.month.key.length + 1)
     : null;
@@ -261,15 +259,13 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
   }
 
   function getAdjacentDateKey(offset: number) {
-    if (!selectedDateKey || !firstCalendarDateKey || !lastCalendarDateKey) {
+    if (!selectedDateKey) {
       return null;
     }
 
-    const adjacentDateKey = addDaysToDateKey(selectedDateKey, offset);
+    const selectedDateIndex = calendarDateKeys.indexOf(selectedDateKey);
 
-    return adjacentDateKey >= firstCalendarDateKey && adjacentDateKey <= lastCalendarDateKey
-      ? adjacentDateKey
-      : null;
+    return selectedDateIndex < 0 ? null : calendarDateKeys[selectedDateIndex + offset] ?? null;
   }
 
   function navigateSelectedDay(offset: number) {
@@ -312,15 +308,9 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
       }
 
       event.preventDefault();
-      const offset = event.key === "ArrowLeft" ? -1 : 1;
-      const adjacentDateKey = addDaysToDateKey(selectedDateKey, offset);
+      const adjacentDateKey = event.key === "ArrowLeft" ? previousDateKey : nextDateKey;
 
-      if (
-        firstCalendarDateKey &&
-        lastCalendarDateKey &&
-        adjacentDateKey >= firstCalendarDateKey &&
-        adjacentDateKey <= lastCalendarDateKey
-      ) {
+      if (adjacentDateKey) {
         setSelectedDayId(`${feed.month.key}:${adjacentDateKey}`);
       }
     };
@@ -333,7 +323,7 @@ export function CalendarEmbed({ feed, embedded, basePath }: CalendarEmbedProps) 
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [feed.month.key, firstCalendarDateKey, lastCalendarDateKey, selectedDateKey]);
+  }, [feed.month.key, nextDateKey, previousDateKey, selectedDateKey]);
 
   useEffect(() => {
     if (!embedded || !selectedDateKey || window.parent === window) {
